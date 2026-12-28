@@ -48,7 +48,7 @@ jobs:
             build/app/outputs/bundle/release/app-release.aab
 
   windows:
-    runs-on: windows-latest
+    runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
@@ -68,6 +68,8 @@ jobs:
       - uses: subosito/flutter-action@v2
         with: { channel: stable, cache: true }
       - run: flutter pub get
+      - name: Raise inappwebview macOS minimum to 12
+        run: sed -i '' 's/\.macOS("10\.14")/.macOS("12.0")/' $HOME/.pub-cache/hosted/pub.dev/flutter_inappwebview_macos-*/macos/flutter_inappwebview_macos/Package.swift
       - run: flutter build macos --release
       - name: Zip
         run: cd build/macos/Build/Products/Release && ditto -c -k --keepParent Creativeklux.app ../../../../../creativeklux-macos.zip
