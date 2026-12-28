@@ -100,24 +100,44 @@ jobs:
   # (…/releases/latest/download/Creativeklux-<Platform>.<ext>) always serve the
   # newest version. iOS isn't attached: it can only be installed via the App Store.
   release:
+    # Goes out once Android and Windows pass. GitHub's Mac machines are often
+    # busy, so if this run's Mac build is missing, the last good Mac build from
+    # an earlier run is reused rather than blocking every download link.
     needs: [android, windows, macos]
-    if: github.ref == 'refs/heads/main'
+    if: ${{ always() && github.ref == 'refs/heads/main' && needs.android.result == 'success' && needs.windows.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/download-artifact@v4
         with: { path: dist }
+      - name: Reuse the last good Mac build if this run has none
+        if: ${{ needs.macos.result != 'success' }}
+        run: |
+          REPO="${{ github.repository }}"
+          for RUN in $(gh api "repos/$REPO/actions/runs?branch=main&per_page=50" --jq '.workflow_runs[].id'); do
+            [ "$RUN" = "${{ github.run_id }}" ] && continue
+            OK=$(gh api "repos/$REPO/actions/runs/$RUN/jobs?per_page=50" --jq '[.jobs[]|select(.name=="macos" and .conclusion=="success")]|length')
+            [ "$OK" = "0" ] && continue
+            if gh run download "$RUN" --repo "$REPO" -n creativeklux-macos -D dist/creativeklux-macos; then
+              echo "Using the Mac build from run $RUN"; break
+            fi
+          done
       - name: Name the files for the website links
         run: |
           mkdir out
           cp "$(find dist/creativeklux-android -name '*.apk' | head -1)" out/Creativeklux-Android.apk
           cp dist/creativeklux-windows/creativeklux-windows.zip out/Creativeklux-Windows.zip
-          cp dist/creativeklux-macos/creativeklux-macos.zip out/Creativeklux-Mac.zip
+          if [ -f dist/creativeklux-macos/creativeklux-macos.zip ]; then
+            cp dist/creativeklux-macos/creativeklux-macos.zip out/Creativeklux-Mac.zip
+          else
+            echo "::warning::No Mac build available; the release has no Mac file."
+          fi
           ls -la out
       - name: Publish release
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           TAG="v1.0.${{ github.run_number }}"
           gh release create "$TAG" out/* \
